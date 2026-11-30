@@ -18,6 +18,7 @@ import asyncio
 import json
 import os
 import sys
+import threading
 import time
 import traceback
 
@@ -35,6 +36,12 @@ DEFAULT_CONFIG = {
         "wx": False,
         "debug": True,
         "open_qrcode": True,
+    },
+    # 作业发现：默认关闭。开启后只在监听期间抓取并记录作业，
+    # 提醒由服务器上的定时任务负责（见 docs/homework.md）。
+    "homework": {
+        "enabled": False,
+        "interval_minutes": 10,
     },
 }
 
@@ -394,6 +401,35 @@ def _listen_forever(ykt, ykmod):
               "（Ctrl+C 或界面“停止”才会退出）")
 
 
+def _homework_discovery_loop(ykt, hw_cfg, name):
+    """监听期间的作业发现线程：只记录，不发提醒。
+
+    提醒由服务器上的定时任务读取同一个状态文件后发送；
+    本地/没开启 homework.enabled 时不会运行。
+    """
+    import homework
+
+    interval = max(1, int(hw_cfg.get("interval_minutes") or 10)) * 60
+    state_path = homework.default_state_path(name)
+    print(f"[作业] 发现已开启：每 {interval // 60} 分钟检查一次，状态文件 {state_path}")
+    while True:
+        try:
+            tasks = homework.fetch_tasks(ykt.cookie)
+            with homework.locked_state(state_path, account=name) as state:
+                info = homework.merge_tasks(state, tasks)
+            for rec in info["new"]:
+                kind = homework.KIND_NAMES.get(rec.get("kind"), "作业")
+                print(f"[作业] 发现新作业：{rec['course']} · {kind} · {rec['title']}"
+                      f"（截止 {homework.fmt_time(rec['deadline'])}）")
+            for change in info["changed"]:
+                print(f"[作业] 截止时间变动：{change['course']} · {change['title']}"
+                      f"（{homework.fmt_time(change['old'])} -> {homework.fmt_time(change['new'])}）")
+        except Exception as e:
+            print(f"[作业] 检查失败：{type(e).__name__}: {e}"
+                  f"（{interval // 60} 分钟后重试）")
+        time.sleep(interval)
+
+
 def cmd_ykt(cfg, name=None):
     import yuketang as ykmod
 
@@ -429,6 +465,15 @@ def cmd_ykt(cfg, name=None):
     print("[雨课堂] 等待有课进行中（每 30 秒查一次，不会自动退出）...")
     print(f"[雨课堂] 签到方式：{ykt.checkin_source_desc()}")
     print(f"[雨课堂] 作答来源：{ykt.answer_source_desc()}")
+
+    hw_cfg = cfg.get("homework") or {}
+    if hw_cfg.get("enabled"):
+        threading.Thread(
+            target=_homework_discovery_loop,
+            args=(ykt, hw_cfg, name),
+            name="homework-discovery",
+            daemon=True,
+        ).start()
     # 常驻监听：去掉原来 count>200（约 100 分钟）的等课超时，
     # 外层再套一层循环，一节课结束后回去等下一节课，直到手动关闭。
     while True:

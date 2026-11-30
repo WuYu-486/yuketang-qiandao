@@ -1,13 +1,13 @@
 # ===== Python / 虚拟环境 =====
 __pycache__/
 *.pyc
-.venv/
+.venv*/
 
 # ===== 本地登录态与账号配置（含隐私，勿提交） =====
 config.json
 accounts.json
 cookie_*
-qrcode_*.jpg
+qrcode_*
 .qrcode_*.tmp
 ACCESS_TOKEN.txt
 dashscope_key.txt
@@ -17,6 +17,8 @@ dashscope_key.txt
 debug_problem_*.json
 debug_lessons_*.json
 answer_cache.sqlite3*
+*.sqlite3*
+homework_state_*
 
 # ===== 一次性临时脚本 / 排查文件 =====
 temp/
@@ -27,6 +29,14 @@ scripts/server-log.bat
 scripts/server-refresh.bat
 docs/邮件推送格式.md
 
-# ===== 部署私密文件（若将来纳入仓库也必须排除） =====
+# ===== 密钥 / 证书 / 环境文件（任何位置都不要提交） =====
+.env
+*.env
+ykt.env
 notify.ini
 cacert.pem
+*.pem
+*.key
+*.p12
+*.pfx
+secrets.*

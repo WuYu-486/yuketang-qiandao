@@ -22,6 +22,10 @@
       "share_answers": true,
       "timeout": 120
     }
+  },
+  "homework": {
+    "enabled": false,
+    "interval_minutes": 10
   }
 }
 ```
@@ -46,6 +50,17 @@
 | `answer.timeout` | 单次调用大模型的总超时秒数，默认 `120`；题目本身有作答时限时会自动取剩余时间 |
 
 API Key 有三种写法，任选其一：填 `answer.api_key`、放进 `DEEPSEEK-API-KEY` 之类的环境变量、或写进根目录的 `dashscope_key.txt`。找不到 Key 时课内题会跳过作答，其余功能照旧。
+
+## 作业提醒
+
+`homework` 控制监听期间的作业发现，机制与提醒节奏见[作业提醒](docs/homework.md)。
+
+| 字段 | 说明 |
+| --- | --- |
+| `homework.enabled` | 是否在监听期间抓取并记录作业（课件/试卷/考试），默认 `false` |
+| `homework.interval_minutes` | 发现新作业的检查间隔，默认 `10` 分钟 |
+
+这里只负责“发现并记录”，邮件提醒由部署环境里的定时任务负责。本地使用保持关闭即可。
 
 ## 账号级 AI 开关
 

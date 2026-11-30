@@ -17,5 +17,9 @@
       "share_answers": true,
       "timeout": 120
     }
+  },
+  "homework": {
+    "enabled": false,
+    "interval_minutes": 10
   }
 }
