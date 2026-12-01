@@ -59,7 +59,7 @@ AI_PROVIDERS = {
     },
     "dashscope": {
         "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-        "model": "qwen3.8-max",
+        "model": "qwen3.8-flash",
     },
 }
 # 依次尝试的环境变量名（Windows 上变量名带中划线也能正常读到）
@@ -407,6 +407,7 @@ class yuketang:
         self.answer_model=""
         self.answer_timeout=30
         self.answer_reasoning_effort=""
+        self.answer_fallback={}       # 备用服务商：{'api_key','base_url','model','reasoning_effort'}
         self.answer_note=""
         self.answer_key_source=""
         self.answer_send_images=True   # 题目里的图片要不要一起发给多模态模型
@@ -449,7 +450,7 @@ class yuketang:
         # 没写在 config.json 里就去找环境变量：DEEPSEEK-API-KEY 这种带中划线的也能读到
         if not self.answer_api_key:
             wanted = str(cfg.get("api_key_env") or "").strip()
-            names = ([(wanted, "")] if wanted else []) + list(AI_ENV_KEYS)
+            names = ([(wanted, _provider_hint(wanted))] if wanted else []) + list(AI_ENV_KEYS)
             for env_name, hint in names:
                 value = (os.environ.get(env_name) or "").strip()
                 if value:
@@ -464,6 +465,7 @@ class yuketang:
                     self.answer_api_key = f.read().strip()
                 if self.answer_api_key:
                     self.answer_key_source = "dashscope_key.txt"
+                    provider = "dashscope"
             except OSError:
                 pass
         # 接口地址和模型：config.json 里写了就用写的，否则按 Key 的来源自动选
@@ -478,7 +480,8 @@ class yuketang:
         effort = str(cfg.get("reasoning_effort") or "").strip().lower()
         if effort not in ("low", "high", "max"):
             effort = ""
-        if not effort and "deepseek.com" in self.answer_base_url.lower():
+        if (not effort and cfg.get("reasoning_effort") is None
+                and "deepseek.com" in self.answer_base_url.lower()):
             effort = "high"
         self.answer_reasoning_effort = effort
         try:
@@ -489,6 +492,38 @@ class yuketang:
         if isinstance(send_images, str):
             send_images = send_images.strip().lower() not in ("", "0", "false", "no", "off")
         self.answer_send_images = True if send_images is None else bool(send_images)
+
+        # 备用服务商：主服务商额度用尽 / 鉴权失败 / 限流 / 5xx 时顶上
+        self.answer_fallback = {}
+        fb_cfg = cfg.get("fallback")
+        if isinstance(fb_cfg, dict):
+            fb_key = str(fb_cfg.get("api_key") or "").strip()
+            fb_provider = str(fb_cfg.get("provider") or "").strip().lower()
+            if not fb_key:
+                wanted = str(fb_cfg.get("api_key_env") or "").strip()
+                names = ([(wanted, _provider_hint(wanted))] if wanted else []) + list(AI_ENV_KEYS)
+                for env_name, hint in names:
+                    value = (os.environ.get(env_name) or "").strip()
+                    if value and value != self.answer_api_key:
+                        fb_key = value
+                        fb_provider = fb_provider or hint or _provider_hint(env_name)
+                        break
+            if fb_key and fb_key != self.answer_api_key:
+                preset = AI_PROVIDERS.get(fb_provider, AI_PROVIDERS["deepseek"])
+                fb_base = str(fb_cfg.get("base_url") or preset["base_url"]).strip()
+                raw_fb_effort = fb_cfg.get("reasoning_effort")
+                fb_effort = str(raw_fb_effort or "").strip().lower()
+                if fb_effort not in ("low", "high", "max"):
+                    fb_effort = ""
+                if (not fb_effort and raw_fb_effort is None
+                        and "deepseek.com" in fb_base.lower()):
+                    fb_effort = "high"
+                self.answer_fallback = {
+                    "api_key": fb_key,
+                    "base_url": fb_base,
+                    "model": str(fb_cfg.get("model") or preset["model"]).strip(),
+                    "reasoning_effort": fb_effort,
+                }
 
         # 跨账号共享同一道题的 AI 结果：默认开启；初始化失败就回退为各答各的
         share = cfg.get("share_answers")
@@ -535,7 +570,9 @@ class yuketang:
         mode = "优先雨课堂下发的答案，拿不到就用 AI" if self.answer_source == "auto" else "只用 AI"
         where = f"，Key 来自{self.answer_key_source}" if self.answer_key_source else ""
         effort = f"，推理强度={self.answer_reasoning_effort}" if self.answer_reasoning_effort else ""
-        return f"{mode}（{self.answer_base_url} / {self.answer_model}{effort}{where}）"
+        backup = (f"，备用 {self.answer_fallback['model']}"
+                  if self.answer_fallback else "")
+        return f"{mode}（{self.answer_base_url} / {self.answer_model}{effort}{where}{backup}）"
 
     def getcookie(self):
         if not os.path.exists(self.cookie_filename):
@@ -1317,7 +1354,8 @@ class yuketang:
                 problem,self.answer_api_key,self.answer_base_url,
                 self.answer_model,self.answer_timeout,
                 images=images,deadline=ai_deadline,
-                reasoning_effort=self.answer_reasoning_effort)
+                reasoning_effort=self.answer_reasoning_effort,
+                fallback=self.answer_fallback or None)
             elapsed=time.time()-started
             print(f"[雨课堂] 题目 {pid} 大模型作答耗时 {elapsed:.1f} 秒")
             if model_answers is None:

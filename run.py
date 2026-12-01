@@ -41,7 +41,7 @@ DEFAULT_CONFIG = {
     # 提醒由服务器上的定时任务负责（见 docs/homework.md）。
     "homework": {
         "enabled": False,
-        "interval_minutes": 10,
+        "interval_minutes": 120,
     },
 }
 
@@ -409,9 +409,12 @@ def _homework_discovery_loop(ykt, hw_cfg, name):
     """
     import homework
 
-    interval = max(1, int(hw_cfg.get("interval_minutes") or 10)) * 60
+    minutes = max(1, int(hw_cfg.get("interval_minutes") or 120))
+    interval = minutes * 60
+    label = (f"{minutes // 60} 小时" if minutes >= 60 and minutes % 60 == 0
+             else f"{minutes} 分钟")
     state_path = homework.default_state_path(name)
-    print(f"[作业] 发现已开启：每 {interval // 60} 分钟检查一次，状态文件 {state_path}")
+    print(f"[作业] 发现已开启：每 {label}检查一次，状态文件 {state_path}")
     while True:
         try:
             tasks = homework.fetch_tasks(ykt.cookie)
@@ -426,7 +429,7 @@ def _homework_discovery_loop(ykt, hw_cfg, name):
                       f"（{homework.fmt_time(change['old'])} -> {homework.fmt_time(change['new'])}）")
         except Exception as e:
             print(f"[作业] 检查失败：{type(e).__name__}: {e}"
-                  f"（{interval // 60} 分钟后重试）")
+                  f"（{label}后重试）")
         time.sleep(interval)
 
 

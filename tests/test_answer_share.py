@@ -142,6 +142,7 @@ class ShareAnswerFlowTest(unittest.TestCase):
         obj.answer_base_url = "https://api.deepseek.com/v1"
         obj.answer_model = "deepseek-flash"
         obj.answer_reasoning_effort = "high"
+        obj.answer_fallback = {}
         obj._problem_deadlines = {"p1": time.time() + 5}
         return obj
 

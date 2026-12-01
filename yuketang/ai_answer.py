@@ -261,25 +261,27 @@ def parse_json_object(text):
         return None
 
 
-def solve_problem(problem, api_key, base_url, model, timeout=30, images=None,
-                  deadline=None, reasoning_effort=None):
-    """调用大模型生成答案。
+_QUOTA_HINTS = ("arrearage", "quota", "balance", "insufficient",
+                "exceeded", "arrears", "额度", "余额", "欠费")
 
-    images 是图片的 data URL 列表（可为空）：带了图片就是多模态请求，
-    如果模型不接受图片，会自动退回纯文字再问一次。
-    deadline 是这道题的作答截止时间戳：到点后不再发起（或重试）请求，
-    已经发出的请求也会按剩余时间设置超时，避免答题时间结束后继续烧 token。
-    reasoning_effort 是推理强度（DeepSeek 支持 low / high / max）。准确率
-    优先，调用方默认传 high；high 遇到复杂带图题会生成几千个推理 token、
-    单次耗时一分钟以上，所以超时要留足余量，同时用总时长上限兜底。
-    返回 (answers, note)：
-      answers 为 None 表示这次没做出答案，note 是给日志用的原因 / 说明。
+
+def _provider_unavailable(status, text):
+    """这次失败是否值得换一家服务商再试（额度/鉴权/限流/服务端故障）。"""
+    if status in (401, 402, 403, 429) or status >= 500:
+        return True
+    if status == 400:
+        low = (text or "").lower()
+        return any(word in low for word in _QUOTA_HINTS)
+    return False
+
+
+def _solve_with_provider(problem, api_key, base_url, model, timeout,
+                         images, deadline, reasoning_effort):
+    """向单个服务商要答案。
+
+    返回 (answers, note, provider_error)。answers 为 None 时 note 是原因；
+    provider_error 表示这次失败换备用服务商可能成功。
     """
-    if not api_key:
-        return None, "没有配置 AI 作答的 API Key"
-    if not model:
-        return None, "没有配置 AI 作答的模型名"
-
     url = (base_url or "https://api.deepseek.com/v1").rstrip("/") + "/chat/completions"
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -309,7 +311,7 @@ def solve_problem(problem, api_key, base_url, model, timeout=30, images=None,
         return _post_json(url, headers, payload, call_timeout)
 
     def post(with_images, json_mode=True):
-        """网络临时故障时重试一次；仍失败就交给上层记“跳过作答”。"""
+        """网络临时故障时重试一次；仍失败就交给上层处理。"""
         for attempt in range(2):
             try:
                 return post_once(with_images, json_mode)
@@ -335,29 +337,74 @@ def solve_problem(problem, api_key, base_url, model, timeout=30, images=None,
             note_suffix = "，图片没被接受已按纯文字作答"
             res = post(None, json_mode=False)
     except AnswerTimeExpired:
-        return None, "答题时间已结束"
+        return None, "答题时间已结束", False
     except Exception as e:
         if deadline is not None and time.time() >= deadline:
-            return None, "答题时间已结束"
-        return None, f"请求大模型失败：{type(e).__name__}: {e}"
+            return None, "答题时间已结束", False
+        return None, f"请求大模型失败：{type(e).__name__}: {e}", True
 
     if res.status_code >= 400:
-        return None, f"大模型返回 HTTP {res.status_code}：{res.text[:160]}"
+        return (None,
+                f"大模型返回 HTTP {res.status_code}：{res.text[:160]}",
+                _provider_unavailable(res.status_code, res.text))
     try:
         message = res.json()["choices"][0]["message"]
     except Exception:
-        return None, "大模型的响应格式看不懂"
+        return None, "大模型的响应格式看不懂", False
     # 推理型模型偶尔把内容放在 reasoning_content 里
     content = message.get("content") or message.get("reasoning_content") or ""
 
     data = parse_json_object(content)
     if not isinstance(data, dict):
-        return None, "大模型没有返回可用的 JSON"
+        return None, "大模型没有返回可用的 JSON", False
     answers = data.get("answers")
     if answers is None:
         answers = data.get("answer")
     if answers is None:
-        return None, "大模型返回的 JSON 里没有 answers 字段"
+        return None, "大模型返回的 JSON 里没有 answers 字段", False
     if not isinstance(answers, list):
         answers = [answers]
-    return answers, f"AI 作答（{model}{note_suffix}）"
+    return answers, f"AI 作答（{model}{note_suffix}）", False
+
+
+def solve_problem(problem, api_key, base_url, model, timeout=30, images=None,
+                  deadline=None, reasoning_effort=None, fallback=None):
+    """调用大模型生成答案。
+
+    images 是图片的 data URL 列表（可为空）：带了图片就是多模态请求，
+    如果模型不接受图片，会自动退回纯文字再问一次。
+    deadline 是这道题的作答截止时间戳：到点后不再发起（或重试）请求，
+    已经发出的请求也会按剩余时间设置超时，避免答题时间结束后继续烧 token。
+    reasoning_effort 是推理强度（DeepSeek 支持 low / high / max），按服务商
+    分别传入；不传就不带这个参数。
+    fallback 是可选的备用服务商 {api_key, base_url, model, reasoning_effort}：
+    主服务商额度用尽、鉴权失败、限流或服务端故障时自动切换一次。
+    返回 (answers, note)：
+      answers 为 None 表示这次没做出答案，note 是给日志用的原因 / 说明。
+    """
+    if not api_key:
+        return None, "没有配置 AI 作答的 API Key"
+    if not model:
+        return None, "没有配置 AI 作答的模型名"
+
+    providers = [(api_key, base_url, model, reasoning_effort, "")]
+    fallback = fallback if isinstance(fallback, dict) else {}
+    fb_key = str(fallback.get("api_key") or "").strip()
+    fb_model = str(fallback.get("model") or "").strip()
+    if fb_key and fb_model and fb_key != api_key:
+        providers.append((fb_key, fallback.get("base_url") or "",
+                          fb_model, fallback.get("reasoning_effort"), model))
+
+    last_note = ""
+    for index, (key, url_base, mdl, effort, origin) in enumerate(providers):
+        answers, note, provider_error = _solve_with_provider(
+            problem, key, url_base, mdl, timeout, images, deadline, effort)
+        if answers is not None:
+            if origin:
+                note = f"{note}，{origin} 不可用已切换"
+            return answers, note
+        last_note = note
+        if not provider_error or index == len(providers) - 1:
+            return None, note
+        print(f"[AI] {note}；改用备用模型 {providers[index + 1][2]} 重试")
+    return None, last_note or "AI 作答失败"

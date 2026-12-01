@@ -123,6 +123,35 @@ class MergeTasksTest(unittest.TestCase):
         homework.merge_tasks(self.state, [homework.parse_activity("模电", 101, paper(status=3))], 2000)
         self.assertTrue(self.state["tasks"]["101:4:2"]["completed"])
 
+    def test_expired_task_not_reported_as_new(self):
+        now = 20 * HOUR
+        info = homework.merge_tasks(
+            self.state,
+            [homework.parse_activity("模电", 101, paper(deadline=10 * HOUR))],
+            now)
+        self.assertEqual(info["new"], [])
+        record = self.state["tasks"]["101:4:2"]
+        self.assertTrue(record["reminded"]["h24"])
+        self.assertEqual(record["last_urgent_at"], now)
+
+    def test_ancient_expired_task_not_stored(self):
+        info = homework.merge_tasks(
+            self.state,
+            [homework.parse_activity("模电", 101, paper(deadline=HOUR))],
+            20 * 24 * HOUR)
+        self.assertEqual(info["new"], [])
+        self.assertEqual(self.state["tasks"], {})
+
+    def test_expired_deadline_change_not_logged(self):
+        homework.merge_tasks(
+            self.state,
+            [homework.parse_activity("模电", 101, paper(deadline=50 * HOUR))], 0)
+        info = homework.merge_tasks(
+            self.state,
+            [homework.parse_activity("模电", 101, paper(deadline=10 * HOUR))],
+            20 * HOUR)
+        self.assertEqual(info["changed"], [])
+
     def test_expired_tasks_pruned(self):
         homework.merge_tasks(self.state, [homework.parse_activity("模电", 101, paper(deadline=HOUR))], 0)
         homework.merge_tasks(self.state, [], 40 * 24 * HOUR)

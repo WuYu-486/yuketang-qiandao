@@ -243,26 +243,36 @@ def merge_tasks(state, tasks, now_ms_value=None):
     for task in tasks:
         key = task["key"]
         seen.add(key)
+        deadline = _as_int(task.get("deadline"))
+        # 截止时间早已过去的作业不再入库：否则每次抓取都会先被当成
+        # “新作业”记一遍，又被下面的清理删掉，日志里反复刷屏。
+        if deadline and deadline < now - PRUNE_AFTER_MS:
+            stored.pop(key, None)
+            continue
+        expired = bool(deadline) and deadline <= now
         old = stored.get(key)
         if old is None:
             record = dict(task)
             record.update({
-                "reminded": {"h48": False, "h24": False},
-                "last_urgent_at": 0,
+                "reminded": {"h48": expired, "h24": expired},
+                "last_urgent_at": now if expired else 0,
                 "first_seen": now,
                 "last_seen": now,
             })
             stored[key] = record
-            info["new"].append(record)
+            # 已经过期的作业没有提醒价值，安静记录，不算“新作业”
+            if not expired:
+                info["new"].append(record)
             continue
-        if _as_int(old.get("deadline")) != _as_int(task["deadline"]):
-            info["changed"].append({
-                "key": key,
-                "course": task["course"],
-                "title": task["title"],
-                "old": _as_int(old.get("deadline")),
-                "new": _as_int(task["deadline"]),
-            })
+        if _as_int(old.get("deadline")) != deadline:
+            if not expired:
+                info["changed"].append({
+                    "key": key,
+                    "course": task["course"],
+                    "title": task["title"],
+                    "old": _as_int(old.get("deadline")),
+                    "new": deadline,
+                })
             # 截止时间变了，按新时间重新排提醒
             old["reminded"] = {"h48": False, "h24": False}
             old["last_urgent_at"] = 0

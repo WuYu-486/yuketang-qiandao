@@ -20,6 +20,6 @@
   },
   "homework": {
     "enabled": false,
-    "interval_minutes": 10
+    "interval_minutes": 120
   }
 }

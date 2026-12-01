@@ -77,7 +77,7 @@
 {
   "homework": {
     "enabled": false,
-    "interval_minutes": 10
+    "interval_minutes": 120
   }
 }
 ```
@@ -85,7 +85,7 @@
 | 字段 | 说明 |
 | --- | --- |
 | `enabled` | 是否在监听期间发现作业。默认 `false`，本地使用不需要打开 |
-| `interval_minutes` | 发现新作业的检查间隔，默认 10 分钟 |
+| `interval_minutes` | 发现新作业的检查间隔，默认 120 分钟（2 小时） |
 
 只开 `enabled` 只负责“记录”，不会发邮件；邮件提醒由部署环境里的定时任务和邮件工具负责，具体见部署文档。本地项目不开这个功能，因为没有邮件提醒环境。
 

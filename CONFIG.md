@@ -25,7 +25,7 @@
   },
   "homework": {
     "enabled": false,
-    "interval_minutes": 10
+    "interval_minutes": 120
   }
 }
 ```
@@ -42,14 +42,15 @@
 | `checkin_source` | 签到方式，默认 `1`（微信/扫二维码），见下节 |
 | `answer.source` | `server` 只用雨课堂下发的答案 / `ai` 只用大模型 / `auto` 先看雨课堂、拿不到再用大模型 |
 | `answer.api_key` | 大模型 API Key；留空则依次找 `api_key_env` → 常见环境变量 → 根目录 `dashscope_key.txt` |
-| `answer.api_key_env` | 指定用哪个环境变量取 Key，例如 `DEEPSEEK-API-KEY` |
-| `answer.base_url` / `answer.model` | 接口地址与模型名；留空时按 Key 来源自动选（DeepSeek 用 `https://api.deepseek.com/v1` + `deepseek-chat`） |
+| `answer.api_key_env` | 指定用哪个环境变量取 Key，例如 `DEEPSEEK-API-KEY`、`DASHSCOPE_API_KEY` |
+| `answer.base_url` / `answer.model` | 接口地址与模型名；留空时按 Key 来源自动选（DeepSeek 用 `https://api.deepseek.com/v1` + `deepseek-chat`；百炼 DashScope 用 `https://dashscope.aliyuncs.com/compatible-mode/v1` + `qwen3.8-flash`） |
 | `answer.send_images` | 题目带图片时是否一起发给多模态模型，默认 `true` |
 | `answer.reasoning_effort` | 推理强度：`low` / `high` / `max`；DeepSeek 默认 `high`（准确率优先），其他服务商留空即可 |
 | `answer.share_answers` | 是否允许同一堂课、同一道题只调用一次 AI，多个账号共享结果；默认 `true`，关闭后各账号独立作答 |
 | `answer.timeout` | 单次调用大模型的总超时秒数，默认 `120`；题目本身有作答时限时会自动取剩余时间 |
+| `answer.fallback` | 备用服务商：`api_key_env` / `base_url` / `model` / `reasoning_effort`；主服务商额度用尽、鉴权失败、限流或 5xx 时自动切一次，不配则不启用 |
 
-API Key 有三种写法，任选其一：填 `answer.api_key`、放进 `DEEPSEEK-API-KEY` 之类的环境变量、或写进根目录的 `dashscope_key.txt`。找不到 Key 时课内题会跳过作答，其余功能照旧。
+API Key 有三种写法，任选其一：填 `answer.api_key`、放进 `DEEPSEEK-API-KEY` / `DASHSCOPE_API_KEY` 之类的环境变量、或写进根目录的 `dashscope_key.txt`。找不到 Key 时课内题会跳过作答，其余功能照旧。
 
 ## 作业提醒
 
@@ -58,7 +59,7 @@ API Key 有三种写法，任选其一：填 `answer.api_key`、放进 `DEEPSEEK
 | 字段 | 说明 |
 | --- | --- |
 | `homework.enabled` | 是否在监听期间抓取并记录作业（课件/试卷/考试），默认 `false` |
-| `homework.interval_minutes` | 发现新作业的检查间隔，默认 `10` 分钟 |
+| `homework.interval_minutes` | 发现新作业的检查间隔，默认 `120` 分钟（2 小时） |
 
 这里只负责“发现并记录”，邮件提醒由部署环境里的定时任务负责。本地使用保持关闭即可。
 

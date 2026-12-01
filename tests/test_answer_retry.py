@@ -67,6 +67,7 @@ def make_obj():
     obj.answer_model = "deepseek-flash"
     obj.answer_timeout = 120
     obj.answer_reasoning_effort = "high"
+    obj.answer_fallback = {}
     obj.answer_send_images = False
     obj.answer_note = ""
     obj._hint_ai_shown = False
@@ -216,7 +217,7 @@ class EventAndDeadlineTest(unittest.TestCase):
         captured = {}
 
         def fake_ai(problem, api_key, base_url, model, timeout, images=None,
-                    deadline=None, reasoning_effort=None):
+                    deadline=None, reasoning_effort=None, fallback=None):
             captured["deadline"] = deadline
             return ["A"], "AI 作答"
 
